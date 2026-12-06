@@ -1,0 +1,353 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Bảng Điều Khiển Góc Servo / LED IoT</title>
+    <!-- Tải Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Tải Font Inter từ Google Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <!-- Tải FontAwesome cho các biểu tượng trực quan -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background: radial-gradient(circle at top left, #0f172a, #1e293b, #090d16);
+        }
+        /* Hiệu ứng chuyển động mượt mà cho kim đồng hồ góc */
+        #servo-arm {
+            transform-origin: 100px 100px;
+            transition: transform 0.6s cubic-bezier(0.34, 1.56, 0.64, 1);
+        }
+        /* Hiệu ứng phát sáng nhẹ cho nút đang được chọn */
+        .btn-active {
+            box-shadow: 0 0 25px rgba(56, 189, 248, 0.45);
+            border-color: #38bdf8 !important;
+            background: linear-gradient(135deg, rgba(14, 165, 233, 0.25), rgba(37, 99, 235, 0.35)) !important;
+        }
+    </style>
+</head>
+<body class="min-h-screen text-slate-100 flex items-center justify-center p-4 sm:p-6">
+
+    <!-- Container chính -->
+    <div class="w-full max-w-xl bg-slate-900/80 backdrop-blur-xl border border-slate-700/60 rounded-3xl shadow-2xl overflow-hidden">
+        
+        <!-- Header -->
+        <div class="p-6 sm:p-8 border-b border-slate-800 flex items-center justify-between">
+            <div>
+                <div class="flex items-center gap-2.5">
+                    <span class="relative flex h-3 w-3">
+                        <span id="status-ping" class="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
+                        <span id="status-dot" class="relative inline-flex rounded-full h-3 w-3 bg-emerald-500"></span>
+                    </span>
+                    <span class="text-xs font-semibold uppercase tracking-wider text-sky-400">Firebase Realtime DB</span>
+                </div>
+                <h1 class="text-2xl sm:text-3xl font-extrabold text-white mt-1 tracking-tight">Điều Khiển Góc Servo</h1>
+            </div>
+            <div class="h-12 w-12 rounded-2xl bg-sky-500/10 border border-sky-500/20 flex items-center justify-center text-sky-400 text-xl">
+                <i class="fa-solid fa-microchip"></i>
+            </div>
+        </div>
+
+        <!-- Khu vực hiển thị trực quan (Đồng hồ mô phỏng góc & Giá trị hiện tại) -->
+        <div class="p-6 sm:p-8 bg-slate-950/40 flex flex-col items-center justify-center border-b border-slate-800/80">
+            
+            <!-- SVG Đồng hồ đo góc 0 - 180 độ -->
+            <div class="relative w-64 h-36 flex items-end justify-center overflow-hidden">
+                <svg viewBox="0 0 200 115" class="w-full h-full overflow-visible">
+                    <!-- Cung nền -->
+                    <path d="M 20 100 A 80 80 0 0 1 180 100" fill="none" stroke="#1e293b" stroke-width="14" stroke-linecap="round"/>
+                    <!-- Cung tiến trình -->
+                    <path id="arc-progress" d="M 20 100 A 80 80 0 0 1 180 100" fill="none" stroke="url(#grad)" stroke-width="14" stroke-linecap="round" stroke-dasharray="251.2" stroke-dashoffset="251.2" class="transition-all duration-500"/>
+                    
+                    <defs>
+                        <linearGradient id="grad" x1="0%" y1="0%" x2="100%" y2="0%">
+                            <stop offset="0%" stop-color="#38bdf8" />
+                            <stop offset="50%" stop-color="#818cf8" />
+                            <stop offset="100%" stop-color="#c084fc" />
+                        </linearGradient>
+                    </defs>
+
+                    <!-- Vạch chia độ -->
+                    <text x="8" y="112" fill="#64748b" font-size="9" font-weight="600">0°</text>
+                    <text x="24" y="55" fill="#64748b" font-size="9" font-weight="600">30°</text>
+                    <text x="93" y="12" fill="#64748b" font-size="9" font-weight="600">90°</text>
+                    <text x="176" y="112" fill="#64748b" font-size="9" font-weight="600">180°</text>
+
+                    <!-- Kim Servo (Mặc định chỉ 0 độ bên trái: góc -90deg so với phương thẳng đứng) -->
+                    <g id="servo-arm" style="transform: rotate(-90deg);">
+                        <line x1="100" y1="100" x2="100" y2="28" stroke="#38bdf8" stroke-width="4" stroke-linecap="round" />
+                        <circle cx="100" cy="28" r="4" fill="#ffffff" />
+                    </g>
+
+                    <!-- Trục xoay trung tâm -->
+                    <circle cx="100" cy="100" r="10" fill="#0f172a" stroke="#38bdf8" stroke-width="3" />
+                    <circle cx="100" cy="100" r="3" fill="#ffffff" />
+                </svg>
+            </div>
+
+            <!-- Thẻ thông số hiện tại -->
+            <div class="grid grid-cols-2 gap-4 w-full mt-4">
+                <div class="bg-slate-800/60 border border-slate-700/50 rounded-2xl p-4 text-center">
+                    <span class="text-xs text-slate-400 uppercase font-semibold tracking-wider block">Góc Hiện Tại</span>
+                    <span id="current-angle-display" class="text-3xl font-extrabold text-white mt-1 block">--°</span>
+                </div>
+                <div class="bg-slate-800/60 border border-slate-700/50 rounded-2xl p-4 text-center">
+                    <span class="text-xs text-slate-400 uppercase font-semibold tracking-wider block">Giá Trị Gửi (PUT)</span>
+                    <span id="current-value-display" class="text-3xl font-extrabold text-sky-400 mt-1 block">--</span>
+                </div>
+            </div>
+        </div>
+
+        <!-- Bảng 4 nút điều khiển lớn -->
+        <div class="p-6 sm:p-8">
+            <p class="text-sm font-medium text-slate-400 mb-4 flex items-center gap-2">
+                <i class="fa-solid fa-hand-pointer text-sky-400"></i>
+                Chọn góc thiết lập để gửi lệnh tới thiết bị:
+            </p>
+
+            <div class="grid grid-cols-2 gap-4">
+                <!-- Nút 180 độ -> Giá trị 4 -->
+                <button onclick="sendCommand(180, 4, this)" 
+                    class="control-btn group relative flex flex-col items-center justify-center p-6 rounded-2xl bg-slate-800/70 hover:bg-slate-800 border-2 border-slate-700/80 hover:border-sky-500/60 transition-all duration-200 active:scale-95 cursor-pointer">
+                    <span class="text-xs font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-purple-500/20 text-purple-300 border border-purple-500/30 mb-2">
+                        Giá trị: 4
+                    </span>
+                    <span class="text-3xl sm:text-4xl font-extrabold text-white group-hover:text-sky-300 transition-colors">180°</span>
+                    <span class="text-xs text-slate-400 mt-1">Góc tối đa</span>
+                </button>
+
+                <!-- Nút 90 độ -> Giá trị 3 -->
+                <button onclick="sendCommand(90, 3, this)" 
+                    class="control-btn group relative flex flex-col items-center justify-center p-6 rounded-2xl bg-slate-800/70 hover:bg-slate-800 border-2 border-slate-700/80 hover:border-sky-500/60 transition-all duration-200 active:scale-95 cursor-pointer">
+                    <span class="text-xs font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-indigo-500/20 text-indigo-300 border border-indigo-500/30 mb-2">
+                        Giá trị: 3
+                    </span>
+                    <span class="text-3xl sm:text-4xl font-extrabold text-white group-hover:text-sky-300 transition-colors">90°</span>
+                    <span class="text-xs text-slate-400 mt-1">Góc vuông giữa</span>
+                </button>
+
+                <!-- Nút 30 độ -> Giá trị 2 -->
+                <button onclick="sendCommand(30, 2, this)" 
+                    class="control-btn group relative flex flex-col items-center justify-center p-6 rounded-2xl bg-slate-800/70 hover:bg-slate-800 border-2 border-slate-700/80 hover:border-sky-500/60 transition-all duration-200 active:scale-95 cursor-pointer">
+                    <span class="text-xs font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-sky-500/20 text-sky-300 border border-sky-500/30 mb-2">
+                        Giá trị: 2
+                    </span>
+                    <span class="text-3xl sm:text-4xl font-extrabold text-white group-hover:text-sky-300 transition-colors">30°</span>
+                    <span class="text-xs text-slate-400 mt-1">Góc nghiêng nhẹ</span>
+                </button>
+
+                <!-- Nút 0 độ -> Giá trị 1 -->
+                <button onclick="sendCommand(0, 1, this)" 
+                    class="control-btn group relative flex flex-col items-center justify-center p-6 rounded-2xl bg-slate-800/70 hover:bg-slate-800 border-2 border-slate-700/80 hover:border-sky-500/60 transition-all duration-200 active:scale-95 cursor-pointer">
+                    <span class="text-xs font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 mb-2">
+                        Giá trị: 1
+                    </span>
+                    <span class="text-3xl sm:text-4xl font-extrabold text-white group-hover:text-sky-300 transition-colors">0°</span>
+                    <span class="text-xs text-slate-400 mt-1">Vị trí gốc</span>
+                </button>
+            </div>
+
+            <!-- Hộp thông báo trạng thái kết nối & phản hồi từ Firebase -->
+            <div id="status-box" class="mt-6 p-4 rounded-2xl bg-slate-800/50 border border-slate-700/60 flex items-start gap-3 transition-all duration-300">
+                <div id="status-icon" class="mt-0.5 text-slate-400">
+                    <i class="fa-solid fa-circle-info"></i>
+                </div>
+                <div class="flex-1 min-w-0">
+                    <p id="status-title" class="text-sm font-semibold text-slate-200">Sẵn sàng điều khiển</p>
+                    <p id="status-detail" class="text-xs text-slate-400 mt-0.5 break-words">
+                        Nhấn một nút bất kỳ để gửi dữ liệu qua phương thức PUT tới Firebase.
+                    </p>
+                </div>
+            </div>
+        </div>
+
+        <!-- Footer hiển thị Endpoint -->
+        <div class="px-6 py-3 bg-slate-950/60 border-t border-slate-800/80 flex items-center justify-between text-[11px] text-slate-500">
+            <span class="truncate max-w-[85%]" title="https://haha999-2f1dd-default-rtdb.asia-southeast1.firebasedatabase.app/led.json">
+                <i class="fa-solid fa-link mr-1"></i> .../led.json
+            </span>
+            <span class="font-mono text-slate-400">PUT / JSON</span>
+        </div>
+    </div>
+
+    <script>
+        // Đường dẫn Firebase Realtime Database
+        const FIREBASE_URL = "https://haha999-2f1dd-default-rtdb.asia-southeast1.firebasedatabase.app/led.json";
+
+        // Các phần tử DOM
+        const angleDisplay = document.getElementById('current-angle-display');
+        const valueDisplay = document.getElementById('current-value-display');
+        const servoArm = document.getElementById('servo-arm');
+        const arcProgress = document.getElementById('arc-progress');
+        const statusBox = document.getElementById('status-box');
+        const statusIcon = document.getElementById('status-icon');
+        const statusTitle = document.getElementById('status-title');
+        const statusDetail = document.getElementById('status-detail');
+        const controlButtons = document.querySelectorAll('.control-btn');
+
+        // Bản đồ ánh xạ từ giá trị database ngược lại góc độ (dùng khi tải trang lần đầu)
+        const VALUE_TO_ANGLE = {
+            1: 0,
+            2: 30,
+            3: 90,
+            4: 180
+        };
+
+        /**
+         * Cập nhật giao diện đồng hồ đo góc và thông số hiển thị
+         * @param {number} angle - Góc từ 0 đến 180
+         * @param {number} value - Giá trị số nguyên (1, 2, 3, 4)
+         */
+        function updateGaugeUI(angle, value) {
+            angleDisplay.textContent = `${angle}°`;
+            valueDisplay.textContent = value;
+
+            // Xoay kim servo: 0 độ tương ứng -90deg, 180 độ tương ứng +90deg
+            const rotationDeg = angle - 90;
+            servoArm.style.transform = `rotate(${rotationDeg}deg)`;
+
+            // Cập nhật thanh tiến trình hình cung (Tổng chiều dài cung = 251.2)
+            const maxDash = 251.2;
+            const offset = maxDash - (angle / 180) * maxDash;
+            arcProgress.style.strokeDashoffset = offset;
+        }
+
+        /**
+         * Cập nhật hộp thông báo trạng thái
+         * @param {'loading'|'success'|'error'|'info'} type 
+         * @param {string} title 
+         * @param {string} detail 
+         */
+        function setStatus(type, title, detail) {
+            // Reset các lớp màu nền và viền
+            statusBox.className = "mt-6 p-4 rounded-2xl border flex items-start gap-3 transition-all duration-300";
+            
+            if (type === 'loading') {
+                statusBox.classList.add('bg-sky-950/40', 'border-sky-500/40');
+                statusIcon.innerHTML = '<i class="fa-solid fa-spinner fa-spin text-sky-400"></i>';
+                statusTitle.className = "text-sm font-semibold text-sky-300";
+            } else if (type === 'success') {
+                statusBox.classList.add('bg-emerald-950/40', 'border-emerald-500/40');
+                statusIcon.innerHTML = '<i class="fa-solid fa-circle-check text-emerald-400"></i>';
+                statusTitle.className = "text-sm font-semibold text-emerald-300";
+            } else if (type === 'error') {
+                statusBox.classList.add('bg-rose-950/40', 'border-rose-500/40');
+                statusIcon.innerHTML = '<i class="fa-solid fa-triangle-exclamation text-rose-400"></i>';
+                statusTitle.className = "text-sm font-semibold text-rose-300";
+            } else {
+                statusBox.classList.add('bg-slate-800/50', 'border-slate-700/60');
+                statusIcon.innerHTML = '<i class="fa-solid fa-circle-info text-slate-400"></i>';
+                statusTitle.className = "text-sm font-semibold text-slate-200";
+            }
+
+            statusTitle.textContent = title;
+            statusDetail.textContent = detail;
+        }
+
+        /**
+         * Đánh dấu nút đang được chọn trên giao diện
+         */
+        function highlightButton(activeBtn) {
+            controlButtons.forEach(btn => btn.classList.remove('btn-active'));
+            if (activeBtn) {
+                activeBtn.classList.add('btn-active');
+            }
+        }
+
+        /**
+         * Gửi dữ liệu bằng fetch() với phương thức PUT tới Firebase Realtime Database
+         * @param {number} angle - Góc điều khiển (180, 90, 30, 0)
+         * @param {number} value - Giá trị tương ứng (4, 3, 2, 1)
+         * @param {HTMLElement} btnElement - Phần tử nút được bấm
+         */
+        async function sendCommand(angle, value, btnElement) {
+            // Đánh dấu nút đang chọn & cập nhật trạng thái đang gửi
+            highlightButton(btnElement);
+            setStatus(
+                'loading',
+                `Đang gửi lệnh góc ${angle}° (Giá trị: ${value})...`,
+                'Đang kết nối tới máy chủ Firebase Realtime Database...'
+            );
+
+            try {
+                // Gọi API fetch với phương thức PUT, body là số nguyên JSON
+                const response = await fetch(FIREBASE_URL, {
+                    method: 'PUT',
+                    headers: {
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify(value) // Gửi số nguyên thuần túy (1, 2, 3 hoặc 4)
+                });
+
+                // Kiểm tra mã trạng thái HTTP
+                if (!response.ok) {
+                    let errorMsg = `Mã lỗi HTTP: ${response.status} (${response.statusText})`;
+                    try {
+                        const errData = await response.json();
+                        if (errData && errData.error) {
+                            errorMsg += ` - Chi tiết: ${errData.error}`;
+                        }
+                    } catch (_) {}
+                    throw new Error(errorMsg);
+                }
+
+                // Đọc dữ liệu phản hồi từ Firebase
+                const resultData = await response.json();
+                const timestamp = new Date().toLocaleTimeString('vi-VN');
+
+                // Cập nhật đồng hồ đo và thông báo thành công
+                updateGaugeUI(angle, resultData);
+                setStatus(
+                    'success',
+                    `Đã cập nhật thành công: Góc ${angle}° (Giá trị: ${resultData})`,
+                    `Đồng bộ hoàn tất lúc ${timestamp}. Dữ liệu trên Firebase hiện là: ${resultData}`
+                );
+
+            } catch (error) {
+                console.error("Lỗi khi gửi dữ liệu PUT:", error);
+                setStatus(
+                    'error',
+                    'Gửi dữ liệu thất bại!',
+                    `Nguyên nhân: ${error.message || 'Không thể kết nối mạng hoặc bị từ chối quyền truy cập Firebase.'}`
+                );
+            }
+        }
+
+        /**
+         * Tự động đồng bộ trạng thái hiện tại từ Firebase khi vừa mở trang
+         */
+        async function fetchInitialState() {
+            try {
+                const response = await fetch(FIREBASE_URL);
+                if (response.ok) {
+                    const currentVal = await response.json();
+                    if (currentVal !== null && VALUE_TO_ANGLE[currentVal] !== undefined) {
+                        const mappedAngle = VALUE_TO_ANGLE[currentVal];
+                        updateGaugeUI(mappedAngle, currentVal);
+                        
+                        // Tìm nút tương ứng để làm nổi bật
+                        controlButtons.forEach(btn => {
+                            if (btn.textContent.includes(`${mappedAngle}°`)) {
+                                highlightButton(btn);
+                            }
+                        });
+
+                        setStatus(
+                            'info',
+                            `Đã đồng bộ trạng thái từ Firebase: Góc ${mappedAngle}°`,
+                            `Giá trị hiện lưu trên cơ sở dữ liệu là ${currentVal}.`
+                        );
+                    }
+                }
+            } catch (err) {
+                console.warn("Không thể tải trạng thái ban đầu:", err);
+            }
+        }
+
+        // Khởi chạy đồng bộ dữ liệu ban đầu khi tải trang
+        window.addEventListener('DOMContentLoaded', fetchInitialState);
+    </script>
+</body>
+</html>
